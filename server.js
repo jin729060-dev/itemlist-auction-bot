@@ -59,7 +59,7 @@ async function fetchLowestAuction(itemId, apiKey) {
   const data = await fetchJsonWithRetry(url);
   const top = data?.rows?.[0];
   if (!top) return null;
-  return { unitPrice: top.unitPrice, count: top.count };
+  return { unitPrice: top.unitPrice };
 }
 
 function formatKstTime(date = new Date()) {
@@ -90,7 +90,7 @@ async function runSync() {
         `${TAB_ITEMS}!B1`,
         `${TAB_ITEMS}!A5:B`,
         `${TAB_PRICES}!B1`,
-        `${TAB_PRICES}!A4:E`,
+        `${TAB_PRICES}!A4:C`,
       ],
     });
 
@@ -113,9 +113,7 @@ async function runSync() {
     }
 
     const itemIdUpdates = [];
-    const priceRows = [
-      ['아이템 이름', '경매장 최저가', '수량', '아이템 ID', '갱신시간'],
-    ];
+    const priceRows = [['아이템 이름', '경매장 최저가', '갱신시간']];
     let updatedCount = 0;
 
     for (let i = 0; i < itemRows.length; i++) {
@@ -144,9 +142,7 @@ async function runSync() {
         priceRows.push([
           itemName,
           prev?.[1] ?? '검색 실패',
-          prev?.[2] ?? 0,
-          '',
-          prev?.[4] ?? formatKstTime(),
+          prev?.[2] ?? formatKstTime(),
         ]);
         continue;
       }
@@ -159,18 +155,14 @@ async function runSync() {
           priceRows.push([
             itemName,
             auction.unitPrice,
-            auction.count,
-            itemId,
-            changed || !prev?.[4] ? formatKstTime() : prev[4],
+            changed || !prev?.[2] ? formatKstTime() : prev[2],
           ]);
           if (changed) updatedCount++;
         } else {
           priceRows.push([
             itemName,
             '매물 없음',
-            0,
-            itemId,
-            prev?.[4] ?? formatKstTime(),
+            prev?.[2] ?? formatKstTime(),
           ]);
         }
         await sleep(120);
@@ -179,16 +171,14 @@ async function runSync() {
         priceRows.push([
           itemName,
           prev?.[1] ?? '오류',
-          prev?.[2] ?? 0,
-          itemId,
-          prev?.[4] ?? formatKstTime(),
+          prev?.[2] ?? formatKstTime(),
         ]);
       }
     }
 
     const writeData = [
       {
-        range: `${TAB_PRICES}!A4:E${Math.max(4 + priceRows.length - 1, 5)}`,
+        range: `${TAB_PRICES}!A4:C${Math.max(4 + priceRows.length - 1, 5)}`,
         values: priceRows,
       },
       ...itemIdUpdates,
@@ -209,7 +199,7 @@ async function runSync() {
     await sheets.spreadsheets.values.batchUpdate({
       spreadsheetId: SHEET_ID,
       requestBody: {
-        valueInputOption: 'USER_ENTERED',
+        valueInputOption: 'RAW',
         data: writeData,
       },
     });
