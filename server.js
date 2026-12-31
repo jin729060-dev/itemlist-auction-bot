@@ -193,7 +193,7 @@ async function runSync() {
 
     await sheets.spreadsheets.values.clear({
       spreadsheetId: SHEET_ID,
-      range: `${TAB_PRICES}!A4:E200`,
+      range: `${TAB_PRICES}!A4:C200`,
     });
 
     await sheets.spreadsheets.values.batchUpdate({
