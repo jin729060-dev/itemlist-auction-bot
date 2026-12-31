@@ -7,14 +7,17 @@ const PORT = process.env.PORT || 3000;
 const SHEET_ID = process.env.SHEET_ID;
 const INTERVAL_MS = Number(process.env.INTERVAL_MS || 60000);
 const NEOPLE_BASE = 'https://api.neople.co.kr/df';
+const DNFNOW_URL = 'https://dnfnow.xyz/';
 
 const TAB_ITEMS = '품목';
 const TAB_PRICES = '경매장 최저가';
+const GOLD_PRICE_CELL = `${TAB_PRICES}!E2`;
 
 let isRunning = false;
 let lastRunAt = null;
 let lastError = null;
 let lastUpdatedCount = 0;
+let lastGoldPrice = null;
 
 function getSheetsClient() {
   const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
@@ -60,6 +63,28 @@ async function fetchLowestAuction(itemId, apiKey) {
   const top = data?.rows?.[0];
   if (!top) return null;
   return { unitPrice: top.unitPrice };
+}
+
+async function fetchDnfNowGoldPrice() {
+  const res = await fetch(DNFNOW_URL, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0',
+    },
+  });
+  if (!res.ok) throw new Error(`dnfnow HTTP ${res.status}`);
+
+  const html = await res.text();
+  const text = html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ');
+
+  const match = text.match(/골드\s*시세\s*([0-9,]+)\s*원/);
+  if (!match) return null;
+
+  return Number(match[1].replace(/,/g, ''));
 }
 
 function formatKstTime(date = new Date()) {
@@ -191,6 +216,19 @@ async function runSync() {
       writeData.push({ range: `${TAB_PRICES}!B1`, values: [[apiKey]] });
     }
 
+    try {
+      const goldPrice = await fetchDnfNowGoldPrice();
+      if (goldPrice !== null) {
+        lastGoldPrice = goldPrice;
+        writeData.push({
+          range: GOLD_PRICE_CELL,
+          values: [[goldPrice]],
+        });
+      }
+    } catch (e) {
+      console.error('[dnfnow 골드시세 오류]:', e.message);
+    }
+
     await sheets.spreadsheets.values.clear({
       spreadsheetId: SHEET_ID,
       range: `${TAB_PRICES}!A4:C200`,
@@ -206,7 +244,12 @@ async function runSync() {
 
     lastRunAt = formatKstTime();
     lastUpdatedCount = updatedCount;
-    return { ok: true, count: priceRows.length - 1, updatedCount };
+    return {
+      ok: true,
+      count: priceRows.length - 1,
+      updatedCount,
+      goldPrice: lastGoldPrice,
+    };
   } catch (err) {
     lastError = err.message;
     console.error('[sync 실패]', err);
@@ -217,7 +260,14 @@ async function runSync() {
 }
 
 app.get('/', (req, res) => {
-  res.json({ status: 'ok', isRunning, lastRunAt, lastUpdatedCount, lastError });
+  res.json({
+    status: 'ok',
+    isRunning,
+    lastRunAt,
+    lastUpdatedCount,
+    lastGoldPrice,
+    lastError,
+  });
 });
 
 app.get('/health', (req, res) => res.status(200).send('OK'));
